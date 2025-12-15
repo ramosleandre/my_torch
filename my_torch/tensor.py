@@ -115,14 +115,14 @@ class Tensor:
         self.grad = None
 
 
-def zeros(*shape):
-    return Tensor(np.zeros(shape), requires_grad=True)
+def zeros(*shape, requires_grad=False):
+    return Tensor(np.zeros(shape), requires_grad=requires_grad)
 
-def ones(*shape):
-    return Tensor(np.ones(shape), requires_grad=True)
+def ones(*shape, requires_grad=False):
+    return Tensor(np.ones(shape), requires_grad=requires_grad)
 
-def randn(*shape):
-    return Tensor(np.random.randn(*shape), requires_grad=True)
+def randn(*shape, requires_grad=False):
+    return Tensor(np.random.randn(*shape) * 0.01, requires_grad=requires_grad)
 
 # def tensor(data, requires_grad=False):
 #     return Tensor(data, requires_grad=requires_grad)
