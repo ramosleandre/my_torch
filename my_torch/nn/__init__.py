@@ -29,6 +29,12 @@ except (ImportError, AttributeError):
     ReLU = None
 
 try:
+    from .activation.leakyrelu import LeakyReLU
+    __all__.append('LeakyReLU')
+except (ImportError, AttributeError):
+    LeakyReLU = None
+
+try:
     from .activation.sigmoid import Sigmoid
     __all__.append('Sigmoid')
 except (ImportError, AttributeError):
@@ -39,6 +45,13 @@ try:
     __all__.append('Softmax')
 except (ImportError, AttributeError):
     Softmax = None
+
+# Regularization
+try:
+    from .dropout import Dropout
+    __all__.append('Dropout')
+except (ImportError, AttributeError):
+    Dropout = None
 
 # Losses
 try:
