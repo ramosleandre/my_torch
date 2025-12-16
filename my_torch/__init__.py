@@ -10,6 +10,8 @@ except ImportError:
 
 from . import nn
 from . import optim
+from . import utils
+from . import models
 
 __version__ = "1.0.0"
-__all__ = ['Tensor', 'nn', 'optim']
+__all__ = ['Tensor', 'nn', 'optim', 'utils', 'models']

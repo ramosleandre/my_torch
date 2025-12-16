@@ -1,0 +1,27 @@
+# Dataset (trop gros pour git)
+dataset/
+dataset_full.txt
+dataset_train.txt
+dataset_test.txt
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*cpython*
+
+# Test files (temp)
+test_*.txt
+test_analyzer.txt
+.pytest_cache/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Misc
+main.py
+

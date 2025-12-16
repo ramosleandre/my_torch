@@ -21,6 +21,13 @@ try:
 except (ImportError, AttributeError):
     Linear = None
 
+# Sequential
+try:
+    from .sequential import Sequential
+    __all__.append('Sequential')
+except (ImportError, AttributeError):
+    Sequential = None
+
 # Activations
 try:
     from .activation.relu import ReLU
