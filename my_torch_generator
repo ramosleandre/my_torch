@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+my_torch_generator - Generate blank neural networks
+"""
+
+import sys
+import argparse
+from my_torch.models import ChessNetSimple, ChessNetMedium, ChessNetFull
+from my_torch.utils import save_model
+
+
+ARCHITECTURES = {
+    'simple': (ChessNetSimple, 2, "Check/Nothing"),
+    'medium': (ChessNetMedium, 3, "Checkmate/Check/Nothing"),
+    'full': (ChessNetFull, 5, "With colors"),
+}
+
+
+def generate_networks(architecture, count, output_prefix):
+    """Generate multiple blank neural networks"""
+    if architecture not in ARCHITECTURES:
+        print(f"Error: Unknown architecture '{architecture}'", file=sys.stderr)
+        print(f"Available: {', '.join(ARCHITECTURES.keys())}", file=sys.stderr)
+        return 1
+
+    model_class, num_classes, description = ARCHITECTURES[architecture]
+
+    print(f"Generating {count} {architecture} network(s) ({description})...")
+
+    for i in range(1, count + 1):
+        model = model_class(768)
+        filename = f"{output_prefix}_{i}.nn"
+        save_model(model, filename)
+        print(f"  Created: {filename}")
+
+    print(f"\nSuccess! Generated {count} network(s)")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description='Generate blank neural networks',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  ./my_torch_generator simple 3 my_model
+    -> Creates: my_model_1.nn, my_model_2.nn, my_model_3.nn
+
+  ./my_torch_generator medium 1 chess_net
+    -> Creates: chess_net_1.nn
+
+Available architectures:
+  simple  - 2 classes (Check/Nothing)
+  medium  - 3 classes (Checkmate/Check/Nothing)
+  full    - 5 classes (with colors)
+        """
+    )
+
+    parser.add_argument('architecture', choices=['simple', 'medium', 'full'],
+                        help='Architecture type')
+    parser.add_argument('count', type=int,
+                        help='Number of networks to generate')
+    parser.add_argument('prefix', nargs='?', default='network',
+                        help='Output filename prefix (default: network)')
+
+    args = parser.parse_args()
+
+    if args.count < 1:
+        print("Error: count must be >= 1", file=sys.stderr)
+        return 1
+
+    return generate_networks(args.architecture, args.count, args.prefix)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

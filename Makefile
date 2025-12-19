@@ -2,16 +2,34 @@
 ## MY_TORCH Makefile
 ##
 
-all:
-	@echo "No compilation needed (Python project)"
+# Binary names (as per subject requirements)
+ANALYZER = my_torch_analyzer
+GENERATOR = my_torch_generator
+
+all: $(ANALYZER) $(GENERATOR)
+	@echo "✓ Binaries built successfully:"
+	@echo "  - $(ANALYZER)"
+	@echo "  - $(GENERATOR)"
 	@echo ""
 	@echo "Available commands:"
-	@echo "  make test      - Test the analyzer"
+	@echo "  make test      - Run unit tests"
 	@echo "  make prepare   - Prepare dataset"
 	@echo "  make train     - Train the network"
 	@echo "  make clean     - Remove cache files"
-	@echo "  make fclean    - Remove cache and models"
-	@echo "  make re        - Retrain from scratch"
+	@echo "  make fclean    - Remove cache, models and binaries"
+	@echo "  make re        - Rebuild everything"
+
+# Build analyzer (ensure it's executable)
+$(ANALYZER): my_torch/*.py my_torch/**/*.py
+	@echo "Building $(ANALYZER)..."
+	@chmod +x $(ANALYZER)
+	@touch $(ANALYZER)
+
+# Build generator (ensure it's executable)
+$(GENERATOR): my_torch/models/*.py my_torch/utils/*.py
+	@echo "Building $(GENERATOR)..."
+	@chmod +x $(GENERATOR)
+	@touch $(GENERATOR)
 
 test:
 	@echo "Running unit tests..."
@@ -37,9 +55,10 @@ clean:
 	find . -type f -name "*.pyo" -delete 2>/dev/null || true
 
 fclean: clean
-	@echo "Removing models..."
-	rm -f my_torch_network.nn my_torch_network_simple.nn my_torch_network_full.nn 2>/dev/null || true
+	@echo "Removing models and binaries..."
+	@rm -f my_torch_network*.nn 2>/dev/null || true
+	@echo "Note: $(ANALYZER) and $(GENERATOR) are source files, not removed"
 
-re: fclean train
+re: fclean all
 
 .PHONY: all test prepare train clean fclean re
