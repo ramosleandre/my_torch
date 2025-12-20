@@ -1,19 +1,32 @@
-# Dataset (trop gros pour git)
-dataset/
-dataset_full.txt
-dataset_train.txt
-dataset_test.txt
+# Dataset (trop gros pour git, sauf examples)
+dataset/dataset_*.txt
+dataset/*.txt
+!dataset/examples/
+
+# Models (sauf my_torch_network.nn principal)
+models_weights/*.nn
+!models_weights/my_torch_network.nn
+
+# Logs
+logs/*.json
 
 # Python cache
 __pycache__/
 *.pyc
 *.pyo
+*.pyd
 *cpython*
+
+# Jupyter notebooks checkpoints
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/
 
 # Test files (temp)
 test_*.txt
 test_analyzer.txt
 .pytest_cache/
+.coverage
+htmlcov/
 
 # IDE
 .vscode/
@@ -21,7 +34,19 @@ test_analyzer.txt
 *.swp
 *.swo
 .DS_Store
+.claude/
 
-# Misc
-main.py
+# Augmented datasets
+*_augmented*.txt
+*_augmented*.npz
+
+# Temporary files
+*.tmp
+*.bak
+*~
+
+# OS
+.AppleDouble
+.LSOverride
+Thumbs.db
 

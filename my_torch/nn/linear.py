@@ -4,9 +4,40 @@ import numpy as np
 
 
 class Linear(Module):
-    def __init__(self, in_features, out_features, bias=True):
+    def __init__(self, in_features, out_features, bias=True, init='xavier'):
+        """
+        Linear layer with proper weight initialization
+
+        Args:
+            in_features: Number of input features
+            out_features: Number of output features
+            bias: Whether to use bias
+            init: Weight initialization method ('xavier', 'he', 'normal')
+                - 'xavier': Xavier/Glorot initialization (good for sigmoid/tanh)
+                - 'he': He initialization (good for ReLU)
+                - 'normal': Simple normal distribution (0.01 std)
+        """
         super().__init__()
-        self._parameters['weight'] = randn(out_features, in_features, requires_grad=True)
+
+        # Initialize weights based on method
+        weight_data = np.random.randn(out_features, in_features).astype(np.float32)
+
+        if init == 'xavier':
+            # Xavier/Glorot initialization
+            std = np.sqrt(2.0 / (in_features + out_features))
+            weight_data *= std
+        elif init == 'he':
+            # He initialization (better for ReLU)
+            std = np.sqrt(2.0 / in_features)
+            weight_data *= std
+        elif init == 'normal':
+            # Simple normal initialization
+            weight_data *= 0.01
+        else:
+            raise ValueError(f"Unknown initialization method: {init}")
+
+        self._parameters['weight'] = Tensor(weight_data, requires_grad=True)
+
         if bias:
             self._parameters['bias'] = zeros(out_features, requires_grad=True)
         else:

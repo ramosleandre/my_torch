@@ -55,8 +55,8 @@ clean:
 	find . -type f -name "*.pyo" -delete 2>/dev/null || true
 
 fclean: clean
-	@echo "Removing models and binaries..."
-	@rm -f my_torch_network*.nn 2>/dev/null || true
+	@echo "Cleaning cache and temporary files..."
+	@echo "Note: Model files (.nn) are preserved"
 	@echo "Note: $(ANALYZER) and $(GENERATOR) are source files, not removed"
 
 re: fclean all

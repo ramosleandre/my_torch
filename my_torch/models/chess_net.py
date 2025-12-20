@@ -13,7 +13,8 @@ class ChessNetSimple(Module):
 
     def __init__(self, input_size=768):
         super().__init__()
-        self.fc1 = Linear(input_size, 256)
+        # Use He initialization for ReLU layers
+        self.fc1 = Linear(input_size, 256, init='he')
         self._modules['fc1'] = self.fc1
 
         self.relu1 = ReLU()
@@ -22,13 +23,14 @@ class ChessNetSimple(Module):
         self.dropout1 = Dropout(0.3)
         self._modules['dropout1'] = self.dropout1
 
-        self.fc2 = Linear(256, 128)
+        self.fc2 = Linear(256, 128, init='he')
         self._modules['fc2'] = self.fc2
 
         self.relu2 = ReLU()
         self._modules['relu2'] = self.relu2
 
-        self.fc3 = Linear(128, 2)
+        # Xavier for output layer (no ReLU after)
+        self.fc3 = Linear(128, 2, init='xavier')
         self._modules['fc3'] = self.fc3
 
         self.softmax = Softmax()
@@ -62,7 +64,8 @@ class ChessNetMedium(Module):
 
     def __init__(self, input_size=768):
         super().__init__()
-        self.fc1 = Linear(input_size, 512)
+        # Use He initialization for ReLU layers
+        self.fc1 = Linear(input_size, 512, init='he')
         self._modules['fc1'] = self.fc1
 
         self.relu1 = ReLU()
@@ -71,7 +74,7 @@ class ChessNetMedium(Module):
         self.dropout1 = Dropout(0.3)
         self._modules['dropout1'] = self.dropout1
 
-        self.fc2 = Linear(512, 256)
+        self.fc2 = Linear(512, 256, init='he')
         self._modules['fc2'] = self.fc2
 
         self.relu2 = ReLU()
@@ -80,13 +83,14 @@ class ChessNetMedium(Module):
         self.dropout2 = Dropout(0.3)
         self._modules['dropout2'] = self.dropout2
 
-        self.fc3 = Linear(256, 128)
+        self.fc3 = Linear(256, 128, init='he')
         self._modules['fc3'] = self.fc3
 
         self.relu3 = ReLU()
         self._modules['relu3'] = self.relu3
 
-        self.fc4 = Linear(128, 3)
+        # Xavier for output layer
+        self.fc4 = Linear(128, 3, init='xavier')
         self._modules['fc4'] = self.fc4
 
         self.softmax = Softmax()
@@ -126,7 +130,8 @@ class ChessNetFull(Module):
 
     def __init__(self, input_size=768):
         super().__init__()
-        self.fc1 = Linear(input_size, 1024)
+        # Use He initialization for ReLU layers
+        self.fc1 = Linear(input_size, 1024, init='he')
         self._modules['fc1'] = self.fc1
 
         self.relu1 = ReLU()
@@ -135,7 +140,7 @@ class ChessNetFull(Module):
         self.dropout1 = Dropout(0.4)
         self._modules['dropout1'] = self.dropout1
 
-        self.fc2 = Linear(1024, 512)
+        self.fc2 = Linear(1024, 512, init='he')
         self._modules['fc2'] = self.fc2
 
         self.relu2 = ReLU()
@@ -144,7 +149,7 @@ class ChessNetFull(Module):
         self.dropout2 = Dropout(0.4)
         self._modules['dropout2'] = self.dropout2
 
-        self.fc3 = Linear(512, 256)
+        self.fc3 = Linear(512, 256, init='he')
         self._modules['fc3'] = self.fc3
 
         self.relu3 = ReLU()
@@ -153,7 +158,8 @@ class ChessNetFull(Module):
         self.dropout3 = Dropout(0.3)
         self._modules['dropout3'] = self.dropout3
 
-        self.fc4 = Linear(256, 5)
+        # Xavier for output layer
+        self.fc4 = Linear(256, 5, init='xavier')
         self._modules['fc4'] = self.fc4
 
         self.softmax = Softmax()
