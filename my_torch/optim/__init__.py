@@ -21,3 +21,11 @@ try:
     __all__.append('Adam')
 except (ImportError, AttributeError):
     Adam = None
+
+try:
+    from .scheduler import StepLR, ExponentialLR, ReduceLROnPlateau
+    __all__.extend(['StepLR', 'ExponentialLR', 'ReduceLROnPlateau'])
+except (ImportError, AttributeError):
+    StepLR = None
+    ExponentialLR = None
+    ReduceLROnPlateau = None

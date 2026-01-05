@@ -8,7 +8,7 @@ models_weights/*.nn
 !models_weights/my_torch_network.nn
 
 # Logs
-logs/*.json
+logs/*
 
 # Python cache
 __pycache__/

@@ -1,143 +1,173 @@
 #!/usr/bin/env python3
-"""
-Test script for activation functions
-"""
-
-import sys
+import unittest
 import numpy as np
+import sys
+import os
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
 from my_torch.tensor import Tensor
 from my_torch.nn import ReLU, LeakyReLU, Sigmoid, Softmax
 
 
-def test_relu():
-    print("=" * 50)
-    print("Testing ReLU")
-    print("=" * 50)
+class TestReLU(unittest.TestCase):
 
-    relu = ReLU()
-    x = Tensor(np.array([[-2, -1, 0, 1, 2]]), requires_grad=True)
+    def setUp(self):
+        self.relu = ReLU()
 
-    print(f"Input:  {x.data}")
-    y = relu.forward(x)
-    print(f"Output: {y.data}")
-    print(f"Expected: [[0 0 0 1 2]]")
+    def test_forward_positive(self):
+        x = Tensor(np.array([[1.0, 2.0, 3.0]]), requires_grad=True)
+        y = self.relu.forward(x)
+        np.testing.assert_array_equal(y.data, [[1.0, 2.0, 3.0]])
 
-    # Test backward
-    grad = Tensor(np.ones_like(y.data))
-    grad_input = relu.backward(grad)
-    print(f"Gradient: {grad_input.data}")
-    print(f"Expected: [[0 0 0 1 1]]")
-    print()
+    def test_forward_negative(self):
+        x = Tensor(np.array([[-1.0, -2.0, -3.0]]), requires_grad=True)
+        y = self.relu.forward(x)
+        np.testing.assert_array_equal(y.data, [[0.0, 0.0, 0.0]])
 
+    def test_forward_zero(self):
+        x = Tensor(np.array([[0.0]]), requires_grad=True)
+        y = self.relu.forward(x)
+        np.testing.assert_array_equal(y.data, [[0.0]])
 
-def test_leaky_relu():
-    print("=" * 50)
-    print("Testing LeakyReLU")
-    print("=" * 50)
+    def test_forward_mixed(self):
+        x = Tensor(np.array([[-2.0, -1.0, 0.0, 1.0, 2.0]]), requires_grad=True)
+        y = self.relu.forward(x)
+        expected = np.array([[0.0, 0.0, 0.0, 1.0, 2.0]])
+        np.testing.assert_array_equal(y.data, expected)
 
-    leaky_relu = LeakyReLU(negative_slope=0.1)
-    x = Tensor(np.array([[-2, -1, 0, 1, 2]]), requires_grad=True)
+    def test_backward(self):
+        x = Tensor(np.array([[-2.0, -1.0, 0.0, 1.0, 2.0]]), requires_grad=True)
+        self.relu.forward(x)
+        grad = Tensor(np.ones((1, 5)))
+        grad_input = self.relu.backward(grad)
+        expected = np.array([[0.0, 0.0, 0.0, 1.0, 1.0]])
+        np.testing.assert_array_equal(grad_input.data, expected)
 
-    print(f"Input:  {x.data}")
-    y = leaky_relu.forward(x)
-    print(f"Output: {y.data}")
-    print(f"Expected: [[-0.2 -0.1  0.   1.   2. ]]")
-
-    # Test backward
-    grad = Tensor(np.ones_like(y.data))
-    grad_input = leaky_relu.backward(grad)
-    print(f"Gradient: {grad_input.data}")
-    print(f"Expected: [[0.1 0.1 0.1 1.  1. ]]")
-    print()
-
-
-def test_sigmoid():
-    print("=" * 50)
-    print("Testing Sigmoid")
-    print("=" * 50)
-
-    sigmoid = Sigmoid()
-    x = Tensor(np.array([[-2, -1, 0, 1, 2]]), requires_grad=True)
-
-    print(f"Input:  {x.data}")
-    y = sigmoid.forward(x)
-    print(f"Output: {y.data}")
-    print(f"Expected: ~[[0.119 0.269 0.5 0.731 0.881]]")
-
-    # Test backward
-    grad = Tensor(np.ones_like(y.data))
-    grad_input = sigmoid.backward(grad)
-    print(f"Gradient: {grad_input.data}")
-    print(f"Expected: gradient peaks at 0.25 for input=0")
-    print()
+    def test_backward_scaled_gradient(self):
+        x = Tensor(np.array([[-1.0, 1.0]]), requires_grad=True)
+        self.relu.forward(x)
+        grad = Tensor(np.array([[2.0, 3.0]]))
+        grad_input = self.relu.backward(grad)
+        expected = np.array([[0.0, 3.0]])
+        np.testing.assert_array_equal(grad_input.data, expected)
 
 
-def test_softmax():
-    print("=" * 50)
-    print("Testing Softmax")
-    print("=" * 50)
+class TestLeakyReLU(unittest.TestCase):
 
-    softmax = Softmax(axis=-1)
-    x = Tensor(np.array([[1.0, 2.0, 3.0]]), requires_grad=True)
+    def setUp(self):
+        self.leaky_relu = LeakyReLU(negative_slope=0.1)
 
-    print(f"Input:  {x.data}")
-    y = softmax.forward(x)
-    print(f"Output: {y.data}")
-    print(f"Sum:    {np.sum(y.data, axis=-1)}")
-    print(f"Expected sum: [1.]")
+    def test_forward_positive(self):
+        x = Tensor(np.array([[1.0, 2.0, 3.0]]), requires_grad=True)
+        y = self.leaky_relu.forward(x)
+        np.testing.assert_array_equal(y.data, [[1.0, 2.0, 3.0]])
 
-    # Test backward
-    grad = Tensor(np.ones_like(y.data))
-    grad_input = softmax.backward(grad)
-    print(f"Gradient: {grad_input.data}")
-    print()
+    def test_forward_negative(self):
+        x = Tensor(np.array([[-1.0, -2.0]]), requires_grad=True)
+        y = self.leaky_relu.forward(x)
+        expected = np.array([[-0.1, -0.2]])
+        np.testing.assert_allclose(y.data, expected)
 
+    def test_forward_mixed(self):
+        x = Tensor(np.array([[-2.0, -1.0, 0.0, 1.0, 2.0]]), requires_grad=True)
+        y = self.leaky_relu.forward(x)
+        expected = np.array([[-0.2, -0.1, 0.0, 1.0, 2.0]])
+        np.testing.assert_allclose(y.data, expected)
 
-def test_integration():
-    print("=" * 50)
-    print("Testing Integration (Linear + ReLU)")
-    print("=" * 50)
+    def test_backward(self):
+        x = Tensor(np.array([[-2.0, -1.0, 0.0, 1.0, 2.0]]), requires_grad=True)
+        self.leaky_relu.forward(x)
+        grad = Tensor(np.ones((1, 5)))
+        grad_input = self.leaky_relu.backward(grad)
+        expected = np.array([[0.1, 0.1, 0.1, 1.0, 1.0]])
+        np.testing.assert_allclose(grad_input.data, expected)
 
-    from my_torch.nn import Linear
-
-    # Create a small network: Linear -> ReLU
-    linear = Linear(3, 2, bias=True)
-    relu = ReLU()
-
-    # Forward pass
-    x = Tensor(np.array([[1.0, 2.0, 3.0]]), requires_grad=True)
-    print(f"Input shape: {x.shape}")
-
-    z = linear.forward(x)
-    print(f"After Linear: {z.shape}, values: {z.data}")
-
-    a = relu.forward(z)
-    print(f"After ReLU: {a.shape}, values: {a.data}")
-
-    # Backward pass
-    grad_output = Tensor(np.ones_like(a.data))
-    grad_z = relu.backward(grad_output)
-    print(f"Gradient through ReLU: {grad_z.data}")
-
-    grad_x = linear.backward(grad_z)
-    print(f"Gradient to input: {grad_x.data}")
-    print()
+    def test_custom_slope(self):
+        leaky = LeakyReLU(negative_slope=0.2)
+        x = Tensor(np.array([[-1.0]]), requires_grad=True)
+        y = leaky.forward(x)
+        np.testing.assert_allclose(y.data, [[-0.2]])
 
 
-if __name__ == "__main__":
-    try:
-        test_relu()
-        test_leaky_relu()
-        test_sigmoid()
-        test_softmax()
-        test_integration()
+class TestSigmoid(unittest.TestCase):
 
-        print("=" * 50)
-        print("All tests passed!")
-        print("=" * 50)
+    def setUp(self):
+        self.sigmoid = Sigmoid()
 
-    except Exception as e:
-        print(f"Error: {e}")
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)
+    def test_forward_zero(self):
+        x = Tensor(np.array([[0.0]]), requires_grad=True)
+        y = self.sigmoid.forward(x)
+        np.testing.assert_allclose(y.data, [[0.5]], rtol=1e-6)
+
+    def test_forward_positive(self):
+        x = Tensor(np.array([[1.0]]), requires_grad=True)
+        y = self.sigmoid.forward(x)
+        expected = 1.0 / (1.0 + np.exp(-1.0))
+        np.testing.assert_allclose(y.data, [[expected]], rtol=1e-6)
+
+    def test_forward_negative(self):
+        x = Tensor(np.array([[-1.0]]), requires_grad=True)
+        y = self.sigmoid.forward(x)
+        expected = 1.0 / (1.0 + np.exp(1.0))
+        np.testing.assert_allclose(y.data, [[expected]], rtol=1e-6)
+
+    def test_forward_range(self):
+        x = Tensor(np.array([[-2.0, -1.0, 0.0, 1.0, 2.0]]), requires_grad=True)
+        y = self.sigmoid.forward(x)
+        self.assertTrue(np.all(y.data >= 0))
+        self.assertTrue(np.all(y.data <= 1))
+
+    def test_backward(self):
+        x = Tensor(np.array([[0.0]]), requires_grad=True)
+        y = self.sigmoid.forward(x)
+        grad = Tensor(np.ones_like(y.data))
+        grad_input = self.sigmoid.backward(grad)
+        np.testing.assert_allclose(grad_input.data, [[0.25]], rtol=1e-6)
+
+    def test_backward_gradient_propagation(self):
+        x = Tensor(np.array([[0.0]]), requires_grad=True)
+        self.sigmoid.forward(x)
+        grad = Tensor(np.array([[2.0]]))
+        grad_input = self.sigmoid.backward(grad)
+        np.testing.assert_allclose(grad_input.data, [[0.5]], rtol=1e-6)
+
+
+class TestSoftmax(unittest.TestCase):
+
+    def setUp(self):
+        self.softmax = Softmax(axis=-1)
+
+    def test_forward_sum_to_one(self):
+        x = Tensor(np.array([[1.0, 2.0, 3.0]]), requires_grad=True)
+        y = self.softmax.forward(x)
+        sums = np.sum(y.data, axis=-1)
+        np.testing.assert_allclose(sums, [1.0], rtol=1e-6)
+
+    def test_forward_all_equal(self):
+        x = Tensor(np.array([[1.0, 1.0, 1.0]]), requires_grad=True)
+        y = self.softmax.forward(x)
+        expected = np.array([[1/3, 1/3, 1/3]])
+        np.testing.assert_allclose(y.data, expected, rtol=1e-6)
+
+    def test_forward_positive_values(self):
+        x = Tensor(np.array([[1.0, 2.0, 3.0]]), requires_grad=True)
+        y = self.softmax.forward(x)
+        self.assertTrue(np.all(y.data > 0))
+
+    def test_forward_batch(self):
+        x = Tensor(np.array([[1.0, 2.0], [3.0, 4.0]]), requires_grad=True)
+        y = self.softmax.forward(x)
+        sums = np.sum(y.data, axis=-1)
+        np.testing.assert_allclose(sums, [1.0, 1.0], rtol=1e-6)
+
+    def test_backward(self):
+        x = Tensor(np.array([[1.0, 2.0, 3.0]]), requires_grad=True)
+        self.softmax.forward(x)
+        grad = Tensor(np.ones((1, 3)))
+        grad_input = self.softmax.backward(grad)
+        self.assertEqual(grad_input.data.shape, (1, 3))
+
+
+if __name__ == '__main__':
+    unittest.main()

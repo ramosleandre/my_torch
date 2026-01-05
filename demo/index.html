@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chess Neural Network Demo</title>
+    <style>
+        :root {
+            --bg-dark: #1a1a2e;
+            --bg-card: #16213e;
+            --accent: #0f3460;
+            --highlight: #e94560;
+            --text: #eee;
+            --text-muted: #888;
+        }
+        
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        h1 {
+            font-size: 2.5rem;
+            background: linear-gradient(135deg, #e94560, #0f3460);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+        }
+        
+        .subtitle { color: var(--text-muted); }
+        
+        .main {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+        }
+        
+        .card {
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+        
+        .card h2 {
+            margin-bottom: 20px;
+            font-size: 1.2rem;
+            color: var(--highlight);
+        }
+        
+        /* Chess Board */
+        .chessboard {
+            width: 100%;
+            aspect-ratio: 1;
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+        }
+        
+        .square {
+            aspect-ratio: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2.5rem;
+        }
+        
+        .light { background: #f0d9b5; }
+        .dark { background: #b58863; }
+        
+        /* Controls */
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        
+        select, button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        select {
+            background: var(--accent);
+            color: var(--text);
+            flex: 1;
+        }
+        
+        button {
+            background: var(--highlight);
+            color: white;
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(233,69,96,0.4);
+        }
+        
+        /* Positions List */
+        .positions {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        
+        .position {
+            padding: 12px;
+            background: var(--accent);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .position:hover {
+            background: var(--highlight);
+        }
+        
+        .position.active {
+            background: var(--highlight);
+        }
+        
+        /* Predictions */
+        .prediction {
+            text-align: center;
+            padding: 20px;
+            background: var(--accent);
+            border-radius: 12px;
+            margin-bottom: 20px;
+        }
+        
+        .prediction h3 {
+            font-size: 1.5rem;
+            margin-bottom: 5px;
+        }
+        
+        .prediction .result {
+            font-size: 2rem;
+            font-weight: bold;
+            color: var(--highlight);
+        }
+        
+        /* Probabilities */
+        .probabilities {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        
+        .prob-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .prob-label {
+            width: 150px;
+            font-size: 0.9rem;
+        }
+        
+        .prob-track {
+            flex: 1;
+            height: 24px;
+            background: var(--accent);
+            border-radius: 12px;
+            overflow: hidden;
+        }
+        
+        .prob-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--highlight), #ff6b8a);
+            transition: width 0.3s ease;
+        }
+        
+        .prob-value {
+            width: 60px;
+            text-align: right;
+            font-weight: bold;
+        }
+        
+        /* FEN Input */
+        .fen-input {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        
+        .fen-input input {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            background: var(--accent);
+            color: var(--text);
+            font-family: monospace;
+        }
+        
+        @media (max-width: 900px) {
+            .main { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>♟ Chess Neural Network</h1>
+            <p class="subtitle">Detect Check & Checkmate positions</p>
+        </header>
+        
+        <div class="main">
+            <div class="left">
+                <div class="card">
+                    <h2>Chess Board</h2>
+                    <div class="chessboard" id="board"></div>
+                    <div class="fen-input">
+                        <input type="text" id="fenInput" placeholder="Enter FEN...">
+                        <button onclick="predictFromInput()">Analyze</button>
+                    </div>
+                </div>
+                
+                <div class="card" style="margin-top: 20px;">
+                    <h2>Sample Positions</h2>
+                    <div class="positions" id="positions"></div>
+                </div>
+            </div>
+            
+            <div class="right">
+                <div class="card">
+                    <h2>Model</h2>
+                    <div class="controls">
+                        <select id="modelSelect" onchange="loadPosition()">
+                            <option value="small">Small (213k params)</option>
+                            <option value="medium">Medium (468k params)</option>
+                            <option value="large" selected>Large (567k params)</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="card" style="margin-top: 20px;">
+                    <h2>Prediction</h2>
+                    <div class="prediction">
+                        <h3>Result</h3>
+                        <div class="result" id="result">-</div>
+                    </div>
+                    
+                    <h2>Output Probabilities</h2>
+                    <div class="probabilities" id="probabilities">
+                        <div class="prob-bar">
+                            <span class="prob-label">Nothing</span>
+                            <div class="prob-track"><div class="prob-fill" style="width: 0%"></div></div>
+                            <span class="prob-value">0%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        const PIECES = {
+            'K': '♔', 'Q': '♕', 'R': '♖', 'B': '♗', 'N': '♘', 'P': '♙',
+            'k': '♚', 'q': '♛', 'r': '♜', 'b': '♝', 'n': '♞', 'p': '♟'
+        };
+        
+        let positions = [];
+        let currentFen = '';
+        
+        function fenToBoard(fen) {
+            const board = [];
+            const rows = fen.split(' ')[0].split('/');
+            for (const row of rows) {
+                const boardRow = [];
+                for (const char of row) {
+                    if (isNaN(char)) {
+                        boardRow.push(char);
+                    } else {
+                        for (let i = 0; i < parseInt(char); i++) {
+                            boardRow.push('');
+                        }
+                    }
+                }
+                board.push(boardRow);
+            }
+            return board;
+        }
+        
+        function renderBoard(fen) {
+            const board = fenToBoard(fen);
+            const boardEl = document.getElementById('board');
+            boardEl.innerHTML = '';
+            
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const square = document.createElement('div');
+                    square.className = `square ${(row + col) % 2 === 0 ? 'light' : 'dark'}`;
+                    const piece = board[row][col];
+                    if (piece) {
+                        square.textContent = PIECES[piece] || piece;
+                    }
+                    boardEl.appendChild(square);
+                }
+            }
+            
+            document.getElementById('fenInput').value = fen;
+            currentFen = fen;
+        }
+        
+        async function predict(fen) {
+            const arch = document.getElementById('modelSelect').value;
+            const res = await fetch(`/api/predict?fen=${encodeURIComponent(fen)}&arch=${arch}`);
+            const data = await res.json();
+            
+            document.getElementById('result').textContent = data.prediction;
+            
+            const probsEl = document.getElementById('probabilities');
+            probsEl.innerHTML = '';
+            
+            for (const [label, prob] of Object.entries(data.probabilities)) {
+                const pct = (prob * 100).toFixed(1);
+                probsEl.innerHTML += `
+                    <div class="prob-bar">
+                        <span class="prob-label">${label}</span>
+                        <div class="prob-track"><div class="prob-fill" style="width: ${pct}%"></div></div>
+                        <span class="prob-value">${pct}%</span>
+                    </div>
+                `;
+            }
+        }
+        
+        function loadPosition(index = 0) {
+            const pos = positions[index];
+            if (pos) {
+                renderBoard(pos.fen);
+                predict(pos.fen);
+                
+                document.querySelectorAll('.position').forEach((el, i) => {
+                    el.classList.toggle('active', i === index);
+                });
+            }
+        }
+        
+        function predictFromInput() {
+            const fen = document.getElementById('fenInput').value;
+            if (fen) {
+                renderBoard(fen);
+                predict(fen);
+            }
+        }
+        
+        async function init() {
+            const res = await fetch('/api/positions');
+            positions = await res.json();
+            
+            const positionsEl = document.getElementById('positions');
+            positions.forEach((pos, index) => {
+                const el = document.createElement('div');
+                el.className = 'position';
+                el.textContent = pos.name;
+                el.onclick = () => loadPosition(index);
+                positionsEl.appendChild(el);
+            });
+            
+            loadPosition(0);
+        }
+        
+        init();
+    </script>
+</body>
+</html>

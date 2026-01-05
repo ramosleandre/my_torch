@@ -1,354 +1,208 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Unified Training Script - Train chess neural networks
-
-Usage:
-    ./train.py --model little --epochs 50 --batch-size 64
-    ./train.py --model medium --data dataset_train.txt --augment 2
-    ./train.py --model large --load my_torch_network.nn
-    ./train.py --model pro --lr 0.001 --optimizer adam
-"""
-
 import sys
 import os
 import argparse
-import numpy as np
+import json
+import time
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-# Add parent directory to path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+import numpy as np
+from tqdm import tqdm
 
 from my_torch.tensor import Tensor
-from my_torch.models import ChessNetSimple, ChessNetMedium, ChessNetFull
-from my_torch.nn import CrossEntropyLoss
-from my_torch.optim import Adam, SGD
-from my_torch.utils import save_model, load_model, TrainingLogger
+from my_torch.nn import CrossEntropyLoss, clip_grad_norm
+from my_torch.optim import Adam, ReduceLROnPlateau
+from my_torch.models.chess_net import FenSmall, FenMedium, FenLarge
 from my_torch.utils.dataset import load_dataset
-from my_torch.utils.data_augmentation import augment_batch
+from my_torch.utils.dataloader import DataLoader
+from my_torch.utils.save_load import save_model, load_model
 
+MODELS = {"small": FenSmall, "medium": FenMedium, "large": FenLarge}
 
-# Model architectures (all output 5 classes for consistency)
-MODEL_CONFIGS = {
-    'little': {
-        'class': ChessNetSimple,
-        'hidden_sizes': [256, 128],
-        'dropout': 0.3,
-        'description': 'Small model - Fast training'
-    },
-    'medium': {
-        'class': ChessNetMedium,
-        'hidden_sizes': [512, 256, 128],
-        'dropout': 0.3,
-        'description': 'Medium model - Balanced'
-    },
-    'large': {
-        'class': ChessNetFull,
-        'hidden_sizes': [1024, 512, 256],
-        'dropout': 0.4,
-        'description': 'Large model - High capacity'
-    },
-    'pro': {
-        'class': ChessNetFull,
-        'hidden_sizes': [2048, 1024, 512],
-        'dropout': 0.5,
-        'description': 'Pro model - Maximum capacity'
-    }
-}
-
-
-def evaluate(model, X, y, batch_size=100):
-    """Evaluate model accuracy"""
-    model.eval()
-    correct = 0
-    total = 0
-
-    for i in range(0, len(X), batch_size):
-        batch_X = X[i:i+batch_size]
-        batch_y = y[i:i+batch_size]
-
-        x_tensor = Tensor(batch_X)
-        pred = model(x_tensor)
-
-        pred_classes = np.argmax(pred.data, axis=1)
-        correct += np.sum(pred_classes == batch_y)
-        total += len(batch_y)
-
+def train_epoch(model, loader, optimizer, loss_fn, epoch, epochs, clip_grad=1.0):
     model.train()
-    return correct / total if total > 0 else 0
+    total_loss = 0
+    samples = 0
+    pbar = tqdm(loader, desc=f"Epoch {epoch}/{epochs}", leave=False)
+    for X, y in pbar:
+        pred = model.forward(Tensor(X))
+        loss = loss_fn.forward(pred, Tensor(y))
+        total_loss += loss.data
+        samples += len(X)
+        model.backward(loss_fn.backward())
+        
+        # Gradient clipping
+        if clip_grad > 0:
+            clip_grad_norm(model.parameters(), max_norm=clip_grad)
+        
+        optimizer.step()
+        optimizer.zero_grad()
+        pbar.set_postfix(loss=f"{loss.data:.4f}", samples=samples)
+    return total_loss / len(loader), samples
 
+def evaluate(model, X, y):
+    model.eval()
+    pred = model.forward(Tensor(X))
+    return np.mean(np.argmax(pred.data, axis=1) == y)
 
-def train_model(model, X_train, y_train, X_val, y_val, args, logger):
-    """Train model with logging"""
-
-    # Optimizer
-    if args.optimizer == 'adam':
-        optimizer = Adam(model.parameters(), lr=args.lr)
-    elif args.optimizer == 'sgd':
-        optimizer = SGD(model.parameters(), lr=args.lr)
-    else:
-        raise ValueError(f"Unknown optimizer: {args.optimizer}")
-
-    # Loss
-    loss_fn = CrossEntropyLoss(from_logits=False)
-
-    print(f"\nTraining Configuration:")
-    print(f"  Model: {args.model}")
-    print(f"  Optimizer: {args.optimizer} (lr={args.lr})")
-    print(f"  Batch size: {args.batch_size}")
-    print(f"  Epochs: {args.epochs}")
-    print(f"  Train samples: {len(X_train)}")
-    print(f"  Val samples: {len(X_val)}")
-    if args.augment > 1:
-        print(f"  Augmentation factor: {args.augment}")
-    print()
-
-    best_val_acc = 0
-
-    for epoch in range(args.epochs):
-        model.train()
-
-        # Apply data augmentation if requested
-        if args.augment > 1:
-            X_aug, y_aug = augment_batch(X_train, y_train, args.augment)
+def save_log(log, arch):
+    os.makedirs("logs", exist_ok=True)
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    path = f"logs/{arch}_{ts}.json"
+    clean_log = {}
+    for k, v in log.items():
+        if isinstance(v, (np.integer, np.floating)):
+            clean_log[k] = float(v)
+        elif isinstance(v, list):
+            clean_log[k] = [float(x) if isinstance(x, (np.integer, np.floating)) else x for x in v]
         else:
-            X_aug, y_aug = X_train, y_train
-
-        # Shuffle
-        indices = np.random.permutation(len(X_aug))
-        X_shuffled = X_aug[indices]
-        y_shuffled = y_aug[indices]
-
-        total_loss = 0
-        num_batches = 0
-
-        # Training loop
-        for i in range(0, len(X_aug), args.batch_size):
-            batch_X = X_shuffled[i:i+args.batch_size]
-            batch_y = y_shuffled[i:i+args.batch_size]
-
-            x_tensor = Tensor(batch_X)
-            y_tensor = Tensor(batch_y.reshape(-1, 1))
-
-            # Forward
-            pred = model(x_tensor)
-            loss = loss_fn.forward(pred, y_tensor)
-
-            # Backward
-            grad = loss_fn.backward()
-            model.backward(grad)
-
-            # Update
-            optimizer.step()
-            optimizer.zero_grad()
-
-            total_loss += loss.data
-            num_batches += 1
-
-        # Evaluate
-        avg_loss = total_loss / num_batches if num_batches > 0 else 0
-        train_acc = evaluate(model, X_train[:5000], y_train[:5000], batch_size=100)
-        val_acc = evaluate(model, X_val, y_val, batch_size=100)
-
-        # Log metrics
-        logger.log_epoch(
-            epoch=epoch+1,
-            train_loss=avg_loss,
-            train_acc=train_acc,
-            val_loss=None,  # Could compute validation loss
-            val_acc=val_acc,
-            lr=args.lr
-        )
-
-        # Print progress
-        print(f"Epoch {epoch+1}/{args.epochs} - "
-              f"Loss: {avg_loss:.4f} - "
-              f"Train Acc: {train_acc:.4f} - "
-              f"Val Acc: {val_acc:.4f}")
-
-        # Save best model
-        if val_acc > best_val_acc:
-            best_val_acc = val_acc
-
-            # Auto-generate filename with metrics if no custom name
-            if args.save_name:
-                output_file = args.save_name
-            else:
-                # Format: ChessNet{Model}_ep{epochs}_loss{loss:.4f}_valacc{val_acc:.4f}.nn
-                model_type = args.model.capitalize()
-                output_file = f"ChessNet{model_type}_ep{epoch+1}_loss{avg_loss:.4f}_valacc{val_acc:.4f}.nn"
-
-            save_model(model, output_file)
-            print(f"  → Best model saved to {output_file}")
-
-    return best_val_acc
-
+            clean_log[k] = v
+    with open(path, "w") as f:
+        json.dump(clean_log, f, indent=2)
+    return path
 
 def main():
-    parser = argparse.ArgumentParser(
-        description='Train chess neural network',
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-  # Train small model for 50 epochs
-  ./train.py --model little --epochs 50
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--arch", choices=["small", "medium", "large"], default="small")
+    parser.add_argument("--epochs", type=int, default=10)
+    parser.add_argument("--batch", type=int, default=128)
+    parser.add_argument("--lr", type=float, default=0.001)
+    parser.add_argument("--clip-grad", type=float, default=1.0, help="Gradient clipping (0=disabled)")
+    parser.add_argument("--patience", type=int, default=5, help="LR scheduler patience")
+    parser.add_argument("--params", type=str)
+    parser.add_argument("--resume", type=str, help="Resume from saved model")
 
-  # Train medium model with augmentation
-  ./train.py --model medium --augment 3 --epochs 100
-
-  # Continue training from existing model
-  ./train.py --model large --load my_torch_network.nn --epochs 20
-
-  # Train pro model with custom hyperparameters
-  ./train.py --model pro --lr 0.0005 --batch-size 128 --dropout 0.6
-
-Available models:
-  little  - Small fast model (256→128)
-  medium  - Balanced model (512→256→128)
-  large   - Large model (1024→512→256)
-  pro     - Professional model (2048→1024→512)
-        """
-    )
-
-    # Model selection
-    parser.add_argument('--model', type=str, required=True,
-                        choices=['little', 'medium', 'large', 'pro'],
-                        help='Model architecture to use')
-
-    # Data
-    parser.add_argument('--data', type=str, default='dataset_train.txt',
-                        help='Training dataset file')
-    parser.add_argument('--val-data', type=str, default='dataset_test.txt',
-                        help='Validation dataset file')
-    parser.add_argument('--augment', type=int, default=1,
-                        help='Data augmentation factor (1=no augmentation)')
-
-    # Training hyperparameters
-    parser.add_argument('--epochs', type=int, default=50,
-                        help='Number of epochs')
-    parser.add_argument('--batch-size', type=int, default=64,
-                        help='Batch size')
-    parser.add_argument('--lr', type=float, default=0.001,
-                        help='Learning rate')
-    parser.add_argument('--optimizer', type=str, default='adam',
-                        choices=['adam', 'sgd'],
-                        help='Optimizer to use')
-
-    # Model I/O
-    parser.add_argument('--load', type=str, default=None,
-                        help='Load existing model to continue training')
-    parser.add_argument('--output', type=str, default=None,
-                        help='Output model file (default: my_torch_network_<model>.nn)')
-    parser.add_argument('--save-name', type=str, default=None,
-                        help='Custom save name (overrides automatic naming)')
-
-    # Logging
-    parser.add_argument('--log-dir', type=str, default='logs',
-                        help='Directory to save training logs')
-    parser.add_argument('--name', type=str, default=None,
-                        help='Custom name for this training run')
-
+    parser.add_argument("--save", type=str)
+    parser.add_argument("--visualize", action="store_true")
     args = parser.parse_args()
 
-    # Set default output filename
-    if args.save_name:
-        # User provided custom name - use it directly
-        args.output = args.save_name
-    elif args.output is None:
-        # Auto-generate name with metrics (will be updated after training)
-        args.output = f"my_torch_network_{args.model}.nn"
+    if args.params and os.path.exists(args.params):
+        with open(args.params) as f:
+            p = json.load(f)
+        args.lr = p.get("lr", args.lr)
+        args.batch = p.get("batch_size", args.batch)
+        args.clip_grad = p.get("clip_grad", args.clip_grad)
+        args.patience = p.get("patience", args.patience)
+        print(f"Params: lr={args.lr:.6f}, batch={args.batch}, clip_grad={args.clip_grad:.2f}, patience={args.patience}")
 
-    # Set training run name
-    if args.name is None:
-        args.name = f"{args.model}_{args.optimizer}_lr{args.lr}"
+    print("Loading...")
+    X_train, y_train = load_dataset("dataset/train.txt")
+    X_test, y_test = load_dataset("dataset/test.txt")
+    print(f"Train: {len(X_train)}, Test: {len(X_test)}")
 
-    print("="*70)
-    print("MY_TORCH TRAINING")
-    print("="*70)
-    print(f"Model: {args.model} - {MODEL_CONFIGS[args.model]['description']}")
-    print("="*70)
+    model = MODELS[args.arch]()
+    
+    # Resume from saved model
+    if args.resume and os.path.exists(args.resume):
+        print(f"Resuming from: {args.resume}")
+        state = load_model(args.resume)
+        # Load weights from saved state
+        def load_weights(module, state):
+            for name, param in state.get('parameters', {}).items():
+                if name in module._parameters and param is not None:
+                    module._parameters[name].data = param
+            for name, substate in state.items():
+                if name not in ['class_name', 'parameters'] and isinstance(substate, dict):
+                    if name in module._modules:
+                        load_weights(module._modules[name], substate)
+        load_weights(model, state)
+        print("Weights loaded!")
+    
+    params_count = sum(int(np.prod(p.data.shape)) for p in model.parameters())
+    print(f"Model: {args.arch} ({params_count:,} params)")
 
-    # Load data
-    print(f"\nLoading training data from {args.data}...")
-    X_train, y_train = load_dataset(args.data)
-    print(f"  Loaded {len(X_train)} training samples")
+    optimizer = Adam(list(model.parameters()), lr=args.lr)
+    scheduler = ReduceLROnPlateau(optimizer, mode='max', factor=0.5, patience=args.patience)
+    loss_fn = CrossEntropyLoss(from_logits=False)  # Models already have Softmax!
+    loader = DataLoader(X_train, y_train, batch_size=args.batch, shuffle=True)
 
-    print(f"Loading validation data from {args.val_data}...")
-    X_val, y_val = load_dataset(args.val_data)
-    print(f"  Loaded {len(X_val)} validation samples")
+    log = {"arch": args.arch, "epochs": [], "losses": [], "accs": [], "lrs": [], 
+           "params": params_count, "train_size": len(X_train), "test_size": len(X_test), 
+           "clip_grad": args.clip_grad, "patience": args.patience, "lr_init": args.lr, "batch": args.batch,
+           "start": time.time()}
+    best_acc = 0
+    best_loss = float('inf')
+    
+    # Load previous best from latest log when resuming
+    if args.resume:
+        import glob
+        logs = sorted(glob.glob(f"logs/{args.arch}_*.json"), reverse=True)
+        if logs:
+            try:
+                with open(logs[0]) as f:
+                    prev_log = json.load(f)
+                best_acc = prev_log.get("best_acc", 0)
+                print(f"Previous best: {best_acc:.4f} (from {os.path.basename(logs[0])})")
+            except:
+                pass
 
-    # Subsample if dataset is too large
-    if len(X_train) > 100000:
-        print(f"\nDataset is large ({len(X_train)} samples), using subset of 100k")
-        indices = np.random.choice(len(X_train), 100000, replace=False)
-        X_train = X_train[indices]
-        y_train = y_train[indices]
+    # Live visualization setup
+    if args.visualize:
+        import matplotlib
+        matplotlib.use('TkAgg')
+        import matplotlib.pyplot as plt
+        plt.ion()
+        fig, axes = plt.subplots(1, 3, figsize=(12, 4))
+        fig.suptitle(f"{args.arch} - Training...")
 
-    if len(X_val) > 20000:
-        print(f"Val dataset is large ({len(X_val)} samples), using subset of 20k")
-        indices = np.random.choice(len(X_val), 20000, replace=False)
-        X_val = X_val[indices]
-        y_val = y_val[indices]
+    for epoch in range(1, args.epochs + 1):
+        loss, samples = train_epoch(model, loader, optimizer, loss_fn, epoch, args.epochs, args.clip_grad)
+        acc = evaluate(model, X_test, y_test)
+        
+        # LR scheduler step
+        scheduler.step(acc)
+        
+        log["epochs"].append(epoch)
+        log["losses"].append(float(loss))
+        log["accs"].append(float(acc))
+        log["lrs"].append(float(scheduler.get_lr()))
+        
+        if loss < best_loss:
+            best_loss = loss
+        
+        print(f"Epoch {epoch}/{args.epochs} | loss: {loss:.4f} | acc: {acc:.4f} | lr: {scheduler.get_lr():.6f}")
+        
+        if acc > best_acc:
+            best_acc = acc
+            if args.save:
+                save_model(model, args.save)
+                print(f"  -> Saved: {args.save}")
 
-    # Create or load model
-    if args.load:
-        print(f"\nLoading existing model from {args.load}...")
-        # TODO: Implement model loading with architecture detection
-        print("  Warning: Model loading not fully implemented yet")
-        model = MODEL_CONFIGS[args.model]['class'](768)
-    else:
-        print(f"\nCreating new {args.model} model...")
-        model = MODEL_CONFIGS[args.model]['class'](768)
+        # Live update plots
+        if args.visualize:
+            for ax in axes:
+                ax.clear()
+            axes[0].plot(log["epochs"], log["losses"], 'b-o', markersize=3)
+            axes[0].set_title(f"Loss: {loss:.4f}"); axes[0].grid(True)
+            axes[1].plot(log["epochs"], log["accs"], 'g-o', markersize=3)
+            axes[1].set_title(f"Accuracy: {acc:.4f}"); axes[1].grid(True)
+            axes[2].plot(log["epochs"], log["lrs"], 'r-o', markersize=3)
+            axes[2].set_title(f"LR: {scheduler.get_lr():.6f}"); axes[2].grid(True)
+            fig.suptitle(f"{args.arch} - Epoch {epoch}/{args.epochs} - Best: {best_acc:.4f}")
+            plt.tight_layout()
+            plt.pause(0.1)
 
-    model.train()
+    log["time"] = time.time() - log["start"]
+    log["best_acc"] = float(best_acc)
+    log["best_loss"] = float(best_loss)
+    log["final_loss"] = float(log["losses"][-1])
+    log["final_acc"] = float(log["accs"][-1])
+    if args.save:
+        log["model_file"] = args.save
+    log_path = save_log(log, args.arch)
+    
+    print(f"\nBest: {best_acc:.4f} | Time: {log['time']:.1f}s")
+    print(f"Log: {log_path}")
+    if args.save:
+        print(f"Model: {args.save}")
 
-    # Create logger
-    config = {
-        'model': args.model,
-        'optimizer': args.optimizer,
-        'learning_rate': args.lr,
-        'batch_size': args.batch_size,
-        'epochs': args.epochs,
-        'augmentation_factor': args.augment,
-        'train_samples': len(X_train),
-        'val_samples': len(X_val)
-    }
-    logger = TrainingLogger(args.name, log_dir=args.log_dir, config=config)
+    if args.visualize:
+        plt.ioff()
+        fig.suptitle(f"{args.arch} - Best: {best_acc:.4f} - DONE")
+        plt.savefig(f"logs/{args.arch}_plot.png")
+        print(f"Plot: logs/{args.arch}_plot.png")
+        print("Close window to exit...")
+        plt.show()
 
-    # Train
-    print(f"\nStarting training...")
-    print("="*70)
-
-    best_val_acc = train_model(model, X_train, y_train, X_val, y_val, args, logger)
-
-    # Save final model (already saved as best during training if using auto-naming)
-    if args.save_name:
-        # Custom name - save final model
-        save_model(model, args.save_name)
-        print(f"\n✓ Final model saved to {args.save_name}")
-    else:
-        print(f"\n✓ Best model already saved during training")
-
-    # Save logs
-    log_file = logger.save()
-    print(f"✓ Training logs saved to {log_file}")
-
-    # Print summary
-    logger.print_summary()
-
-    print(f"Best validation accuracy: {best_val_acc:.4f}")
-    print("\n" + "="*70)
-    print("TRAINING COMPLETE!")
-    print("="*70)
-
-
-if __name__ == '__main__':
-    try:
-        main()
-    except KeyboardInterrupt:
-        print("\n\nTraining interrupted by user")
-        sys.exit(0)
-    except Exception as e:
-        print(f"\nError: {e}", file=sys.stderr)
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)
+if __name__ == "__main__":
+    main()

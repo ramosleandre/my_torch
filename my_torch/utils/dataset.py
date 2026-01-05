@@ -9,12 +9,10 @@ from .fen_parser import fen_to_tensor, fen_to_simple_tensor
 
 LABEL_MAP = {
     'Nothing': 0,
-    'Check': 1,
-    'Checkmate': 2,
     'Check White': 1,
-    'Check Black': 1,
-    'Checkmate White': 2,
-    'Checkmate Black': 2,
+    'Check Black': 2,
+    'Checkmate White': 3,
+    'Checkmate Black': 4,
 }
 
 

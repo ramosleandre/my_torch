@@ -3,6 +3,6 @@
 Models
 """
 
-from .chess_net import ChessNetSimple, ChessNetMedium, ChessNetFull
+from .chess_net import FenSmall, FenMedium, FenLarge
 
-__all__ = ['ChessNetSimple', 'ChessNetMedium', 'ChessNetFull']
+__all__ = ['FenSmall', 'FenMedium', 'FenLarge']

@@ -72,3 +72,18 @@ try:
     __all__.append('CrossEntropyLoss')
 except (ImportError, AttributeError):
     CrossEntropyLoss = None
+
+# BatchNorm
+try:
+    from .batchnorm import BatchNorm1d
+    __all__.append('BatchNorm1d')
+except (ImportError, AttributeError):
+    BatchNorm1d = None
+
+# Gradient Clipping
+try:
+    from .clip_grad import clip_grad_norm, clip_grad_value
+    __all__.extend(['clip_grad_norm', 'clip_grad_value'])
+except (ImportError, AttributeError):
+    clip_grad_norm = None
+    clip_grad_value = None
