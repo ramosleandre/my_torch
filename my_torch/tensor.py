@@ -90,6 +90,30 @@ class Tensor:
         """Returns a tensor with the same data but a new shape"""
         return Tensor(self.data.reshape(*shape), requires_grad=self.requires_grad)
     
+    def view(self, *shape):
+        """Alias for reshape (PyTorch compatibility)"""
+        return self.reshape(*shape)
+    
+    def transpose(self, *axes):
+        """Transpose tensor axes
+        
+        Args:
+            axes: If empty, reverse all axes. If 2 args, swap those axes.
+        
+        Examples:
+            t.transpose()      # Reverse all axes
+            t.transpose(0, 2)  # Swap axes 0 and 2
+        """
+        if len(axes) == 0:
+            return Tensor(self.data.T, requires_grad=self.requires_grad)
+        elif len(axes) == 2:
+            # Swap two axes
+            all_axes = list(range(len(self.data.shape)))
+            all_axes[axes[0]], all_axes[axes[1]] = all_axes[axes[1]], all_axes[axes[0]]
+            return Tensor(np.transpose(self.data, all_axes), requires_grad=self.requires_grad)
+        else:
+            return Tensor(np.transpose(self.data, axes), requires_grad=self.requires_grad)
+    
     def exp(self):
         """Returns the exponential of the tensor elements"""
         return Tensor(np.exp(self.data), requires_grad=self.requires_grad)

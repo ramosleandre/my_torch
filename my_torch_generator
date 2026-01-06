@@ -1,77 +1,117 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-my_torch_generator - Generate blank neural networks
+my_torch_generator - Génère des réseaux de neurones vierges
+
+USAGE:
+    ./my_torch_generator ARCHITECTURE COUNT [PREFIX]
+
+ARGUMENTS:
+    ARCHITECTURE   Architecture du réseau: small, medium, large
+    COUNT          Nombre de réseaux à générer
+    PREFIX         Préfixe des fichiers (défaut: network)
+
+ARCHITECTURES:
+    small   768 -> 256 -> 64 -> 5       (~214k params)
+    medium  768 -> 512 -> 128 -> 64 -> 5  (~468k params)
+    large   768 -> 1024 -> 1024 -> 512 -> 128 -> 64 -> 5 (~1.6M params)
+
+EXEMPLES:
+    ./my_torch_generator small 3 model
+        -> Crée: model_1.nn, model_2.nn, model_3.nn
+
+    ./my_torch_generator large 1 chess_net
+        -> Crée: chess_net_1.nn
 """
 
 import sys
+import os
 import argparse
-from my_torch.models import ChessNetSimple, ChessNetMedium, ChessNetFull
-from my_torch.utils import save_model
 
+# Ajouter le répertoire parent au path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from my_torch.models.chess_net import FenSmall, FenMedium, FenLarge
+from my_torch.utils.save_load import save_model
+import numpy as np
+
+# Architectures disponibles
 ARCHITECTURES = {
-    'simple': (ChessNetSimple, 2, "Check/Nothing"),
-    'medium': (ChessNetMedium, 3, "Checkmate/Check/Nothing"),
-    'full': (ChessNetFull, 5, "With colors"),
+    'small': (FenSmall, "768 -> 256 -> 64 -> 5"),
+    'medium': (FenMedium, "768 -> 512 -> 128 -> 64 -> 5"),
+    'large': (FenLarge, "768 -> 1024 -> 1024 -> 512 -> 128 -> 64 -> 5")
 }
 
 
-def generate_networks(architecture, count, output_prefix):
-    """Generate multiple blank neural networks"""
+def count_params(model):
+    """Compte le nombre de paramètres du modèle"""
+    return sum(np.prod(p.data.shape) for p in model.parameters())
+
+
+def generate_networks(architecture, count, prefix):
+    """Génère plusieurs réseaux vierges"""
+    
     if architecture not in ARCHITECTURES:
-        print(f"Error: Unknown architecture '{architecture}'", file=sys.stderr)
-        print(f"Available: {', '.join(ARCHITECTURES.keys())}", file=sys.stderr)
-        return 1
-
-    model_class, num_classes, description = ARCHITECTURES[architecture]
-
-    print(f"Generating {count} {architecture} network(s) ({description})...")
-
+        print(f"Erreur: architecture inconnue '{architecture}'", file=sys.stderr)
+        print(f"Disponibles: {', '.join(ARCHITECTURES.keys())}", file=sys.stderr)
+        return 84
+    
+    model_class, description = ARCHITECTURES[architecture]
+    
+    # Créer un modèle pour afficher les infos
+    sample_model = model_class()
+    n_params = count_params(sample_model)
+    
+    print(f"Architecture: {architecture}")
+    print(f"Structure: {description}")
+    print(f"Paramètres: {n_params:,}")
+    print(f"Génération de {count} réseau(x)...\n")
+    
     for i in range(1, count + 1):
-        model = model_class(768)
-        filename = f"{output_prefix}_{i}.nn"
+        model = model_class()
+        filename = f"{prefix}_{i}.nn"
         save_model(model, filename)
-        print(f"  Created: {filename}")
-
-    print(f"\nSuccess! Generated {count} network(s)")
+        print(f"  ✓ {filename}")
+    
+    print(f"\nSuccès! {count} réseau(x) généré(s)")
     return 0
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Generate blank neural networks',
+        description='my_torch_generator - Génère des réseaux vierges',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
-Examples:
-  ./my_torch_generator simple 3 my_model
-    -> Creates: my_model_1.nn, my_model_2.nn, my_model_3.nn
+ARCHITECTURES:
+    small   ~214k params  - Rapide à entraîner
+    medium  ~468k params  - Équilibre vitesse/précision
+    large   ~1.6M params  - Meilleure précision
 
-  ./my_torch_generator medium 1 chess_net
-    -> Creates: chess_net_1.nn
-
-Available architectures:
-  simple  - 2 classes (Check/Nothing)
-  medium  - 3 classes (Checkmate/Check/Nothing)
-  full    - 5 classes (with colors)
+EXEMPLES:
+    ./my_torch_generator small 3 model
+    ./my_torch_generator large 1 chess_net
         """
     )
-
-    parser.add_argument('architecture', choices=['simple', 'medium', 'full'],
-                        help='Architecture type')
+    
+    parser.add_argument('architecture', choices=['small', 'medium', 'large'],
+                        help='Architecture du réseau')
     parser.add_argument('count', type=int,
-                        help='Number of networks to generate')
+                        help='Nombre de réseaux à générer')
     parser.add_argument('prefix', nargs='?', default='network',
-                        help='Output filename prefix (default: network)')
-
+                        help='Préfixe des fichiers (défaut: network)')
+    
     args = parser.parse_args()
-
+    
     if args.count < 1:
-        print("Error: count must be >= 1", file=sys.stderr)
-        return 1
-
+        print("Erreur: count doit être >= 1", file=sys.stderr)
+        return 84
+    
     return generate_networks(args.architecture, args.count, args.prefix)
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:
+        print(f"Erreur: {e}", file=sys.stderr)
+        sys.exit(84)

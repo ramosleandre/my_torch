@@ -1,234 +1,218 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-my_torch_analyzer - Chess board analyzer
+my_torch_analyzer - Analyse des positions d'échecs
+
+USAGE:
+    ./my_torch_analyzer --predict LOADFILE CHESSFILE
+    ./my_torch_analyzer --train [--save SAVEFILE] LOADFILE CHESSFILE
+
+OPTIONS:
+    --predict   Lance le réseau en mode prédiction
+    --train     Lance le réseau en mode entraînement
+    --save      Sauvegarde le réseau dans SAVEFILE (avec --train)
+    LOADFILE    Fichier contenant le réseau de neurones (.nn)
+    CHESSFILE   Fichier contenant les positions d'échecs (FEN)
+
+EXEMPLES:
+    ./my_torch_analyzer --predict model_large.nn positions.txt
+    ./my_torch_analyzer --train --save trained.nn model_large.nn dataset/train.txt
 """
 
 import sys
+import os
 import argparse
 import numpy as np
+
+# Ajouter le répertoire parent au path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from my_torch.tensor import Tensor
-from my_torch.models import ChessNetSimple, ChessNetMedium, ChessNetFull
 from my_torch.nn import CrossEntropyLoss
 from my_torch.optim import Adam
-from my_torch.utils import save_model, load_model
+from my_torch.models.chess_net import FenSmall, FenMedium, FenLarge
+from my_torch.utils.save_load import save_model, load_model
 from my_torch.utils.dataset import load_dataset, load_predict_dataset
 
+# Labels pour 5 classes
+LABELS = ["Nothing", "Check White", "Check Black", "Checkmate White", "Checkmate Black"]
 
-LABEL_TO_NAME = {
-    0: "Nothing",
-    1: "Check",
-    2: "Checkmate",
-    3: "Check White",
-    4: "Check Black",
-    5: "Checkmate White",
-    6: "Checkmate Black",
+# Correspondance architecture -> classe
+MODELS = {
+    "FenSmall": FenSmall,
+    "FenMedium": FenMedium, 
+    "FenLarge": FenLarge
 }
 
 
+def load_weights(module, state):
+    """Charge les poids d'un state dict vers un module"""
+    # Charger les paramètres directs
+    if 'parameters' in state:
+        for name, data in state['parameters'].items():
+            if name in module._parameters and data is not None:
+                module._parameters[name].data = data
+    
+    # Charger les sous-modules récursivement
+    for name, substate in state.items():
+        if name in ['class_name', 'parameters']:
+            continue
+        if isinstance(substate, dict) and name in module._modules:
+            load_weights(module._modules[name], substate)
+
+
 def predict_mode(model_file, chess_file):
-    """Prediction mode"""
-    # Load model
-    try:
-        state = load_model(model_file)
-    except Exception as e:
-        print(f"Error loading model: {e}", file=sys.stderr)
+    """Mode prédiction - analyse les positions"""
+    
+    # Charger le modèle sauvegardé
+    if not os.path.exists(model_file):
+        print(f"Erreur: fichier modèle introuvable: {model_file}", file=sys.stderr)
         return 84
-
-    # Determine model type from state
-    num_classes = 3  # Default
-    if 'fc4' in state:
-        if 'parameters' in state['fc4'] and 'weight' in state['fc4']['parameters']:
-            num_classes = state['fc4']['parameters']['weight'].shape[0]
-    elif 'fc3' in state:
-        if 'parameters' in state['fc3'] and 'weight' in state['fc3']['parameters']:
-            num_classes = state['fc3']['parameters']['weight'].shape[0]
-
-    # Create model
-    input_size = 768
-    if num_classes == 2:
-        model = ChessNetSimple(input_size)
-    elif num_classes == 3:
-        model = ChessNetMedium(input_size)
-    else:
-        model = ChessNetFull(input_size)
-
-    # Load weights
-    load_weights_to_model(model, state)
+    
+    state = load_model(model_file)
+    
+    # Déterminer l'architecture
+    arch_name = state.get('class_name', 'FenLarge')
+    if arch_name not in MODELS:
+        print(f"Erreur: architecture inconnue: {arch_name}", file=sys.stderr)
+        return 84
+    
+    # Créer et charger le modèle
+    model = MODELS[arch_name]()
+    load_weights(model, state)
     model.eval()
-
-    # Load dataset
-    try:
-        X, fens = load_predict_dataset(chess_file)
-    except Exception as e:
-        print(f"Error loading dataset: {e}", file=sys.stderr)
+    
+    # Charger les positions
+    if not os.path.exists(chess_file):
+        print(f"Erreur: fichier positions introuvable: {chess_file}", file=sys.stderr)
         return 84
-
-    # Predict
+    
+    X, fens = load_predict_dataset(chess_file)
+    
+    # Prédire
     for i in range(len(X)):
-        x = Tensor(X[i:i+1])
-        pred = model(x)
+        pred = model.forward(Tensor(X[i:i+1]))
         class_idx = int(np.argmax(pred.data))
-
-        # Map to output
-        if num_classes == 2:
-            print("Check" if class_idx == 1 else "Nothing")
-        elif num_classes == 3:
-            labels = ["Nothing", "Check", "Checkmate"]
-            print(labels[class_idx])
-        else:
-            print(LABEL_TO_NAME.get(class_idx, "Nothing"))
-
+        print(LABELS[class_idx])
+    
     return 0
 
 
-def train_mode(load_file, chess_file, save_file=None):
-    """Training mode"""
-    # Load model
-    try:
-        state = load_model(load_file)
-    except Exception as e:
-        print(f"Error loading model: {e}", file=sys.stderr)
+def train_mode(model_file, chess_file, save_file=None):
+    """Mode entraînement - entraîne le modèle"""
+    
+    # Charger le modèle
+    if not os.path.exists(model_file):
+        print(f"Erreur: fichier modèle introuvable: {model_file}", file=sys.stderr)
         return 84
-
-    # Determine model type
-    num_classes = 3
-    if 'fc4' in state:
-        if 'parameters' in state['fc4'] and 'weight' in state['fc4']['parameters']:
-            num_classes = state['fc4']['parameters']['weight'].shape[0]
-    elif 'fc3' in state:
-        if 'parameters' in state['fc3'] and 'weight' in state['fc3']['parameters']:
-            num_classes = state['fc3']['parameters']['weight'].shape[0]
-
-    input_size = 768
-    if num_classes == 2:
-        model = ChessNetSimple(input_size)
-    elif num_classes == 3:
-        model = ChessNetMedium(input_size)
-    else:
-        model = ChessNetFull(input_size)
-
-    # Load weights
-    load_weights_to_model(model, state)
+    
+    state = load_model(model_file)
+    arch_name = state.get('class_name', 'FenLarge')
+    
+    if arch_name not in MODELS:
+        print(f"Erreur: architecture inconnue: {arch_name}", file=sys.stderr)
+        return 84
+    
+    model = MODELS[arch_name]()
+    load_weights(model, state)
     model.train()
-
-    # Load dataset
-    try:
-        X, y = load_dataset(chess_file)
-    except Exception as e:
-        print(f"Error loading dataset: {e}", file=sys.stderr)
+    
+    # Charger les données
+    if not os.path.exists(chess_file):
+        print(f"Erreur: fichier dataset introuvable: {chess_file}", file=sys.stderr)
         return 84
-
-    # Train
+    
+    X, y = load_dataset(chess_file)
+    print(f"Dataset: {len(X)} positions")
+    
+    # Configuration entraînement
     optimizer = Adam(model.parameters(), lr=0.001)
     loss_fn = CrossEntropyLoss(from_logits=False)
-
     epochs = 10
-    batch_size = 32
-
+    batch_size = 64
+    
+    # Boucle d'entraînement
     for epoch in range(epochs):
         total_loss = 0
-        num_batches = 0
-
+        n_batches = 0
+        
+        # Shuffle
+        indices = np.random.permutation(len(X))
+        
         for i in range(0, len(X), batch_size):
-            batch_X = X[i:i+batch_size]
-            batch_y = y[i:i+batch_size]
-
-            x_tensor = Tensor(batch_X)
-            y_tensor = Tensor(batch_y.reshape(-1, 1))
-
+            batch_idx = indices[i:i+batch_size]
+            batch_X = X[batch_idx]
+            batch_y = y[batch_idx]
+            
             # Forward
-            pred = model(x_tensor)
-            loss = loss_fn.forward(pred, y_tensor)
-
+            pred = model.forward(Tensor(batch_X))
+            loss = loss_fn.forward(pred, Tensor(batch_y))
+            
             # Backward
-            grad = loss_fn.backward()
-            model.backward(grad)
-
+            model.backward(loss_fn.backward())
+            
             # Update
             optimizer.step()
             optimizer.zero_grad()
-
+            
             total_loss += loss.data
-            num_batches += 1
-
-        avg_loss = total_loss / num_batches if num_batches > 0 else 0
-        print(f"Epoch {epoch+1}/{epochs}, Loss: {avg_loss:.4f}")
-
-    # Save model
-    save_path = save_file if save_file else load_file
+            n_batches += 1
+        
+        avg_loss = total_loss / n_batches
+        
+        # Évaluation
+        model.eval()
+        pred_all = model.forward(Tensor(X[:1000]))
+        acc = np.mean(np.argmax(pred_all.data, axis=1) == y[:1000])
+        model.train()
+        
+        print(f"Epoch {epoch+1}/{epochs} | Loss: {avg_loss:.4f} | Acc: {acc:.4f}")
+    
+    # Sauvegarder
+    save_path = save_file if save_file else model_file
     save_model(model, save_path)
-    print(f"Model saved to {save_path}")
-
+    print(f"Modèle sauvegardé: {save_path}")
+    
     return 0
-
-
-def load_weights_to_model(model, state):
-    """Load weights from state dict to model"""
-    for module_name, module_state in state.items():
-        if module_name in ['class_name']:
-            continue
-        if module_name == 'parameters':
-            for param_name, param_data in module_state.items():
-                if param_name in model._parameters:
-                    model._parameters[param_name].data = param_data
-        elif module_name in model._modules:
-            load_weights_to_module(model._modules[module_name], module_state)
-
-
-def load_weights_to_module(module, state):
-    """Recursively load weights to module"""
-    if 'parameters' in state:
-        for param_name, param_data in state['parameters'].items():
-            if param_name in module._parameters:
-                module._parameters[param_name].data = param_data
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description='my_torch_analyzer - Chess board analyzer',
+        description='my_torch_analyzer - Analyse des positions d\'échecs',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
-USAGE
-    ./my_torch_analyzer [--predict | --train [--save SAVEFILE]] LOADFILE CHESSFILE
-
-DESCRIPTION
-    --train     Launch the neural network in training mode.
-    --predict   Launch the neural network in prediction mode.
-    --save      Save neural network into SAVEFILE (only with --train).
-    LOADFILE    File containing an artificial neural network
-    CHESSFILE   File containing chessboards
+EXEMPLES:
+    ./my_torch_analyzer --predict model_large.nn positions.txt
+    ./my_torch_analyzer --train --save trained.nn model.nn train.txt
         """
     )
-
-    parser.add_argument('--predict', action='store_true', help='Prediction mode')
-    parser.add_argument('--train', action='store_true', help='Training mode')
-    parser.add_argument('--save', type=str, help='Save file path (training mode only)')
-    parser.add_argument('loadfile', nargs='?', help='Model file to load')
-    parser.add_argument('chessfile', nargs='?', help='Chess positions file')
-
+    
+    parser.add_argument('--predict', action='store_true', help='Mode prédiction')
+    parser.add_argument('--train', action='store_true', help='Mode entraînement')
+    parser.add_argument('--save', type=str, help='Fichier de sauvegarde')
+    parser.add_argument('loadfile', nargs='?', help='Fichier modèle (.nn)')
+    parser.add_argument('chessfile', nargs='?', help='Fichier positions')
+    
     args = parser.parse_args()
-
-    # Check arguments
+    
+    # Validation
     if not args.predict and not args.train:
         parser.print_help()
         return 84
-
+    
     if not args.loadfile or not args.chessfile:
-        parser.print_help()
+        print("Erreur: LOADFILE et CHESSFILE requis", file=sys.stderr)
         return 84
-
+    
     if args.save and not args.train:
-        print("Error: --save can only be used with --train", file=sys.stderr)
+        print("Erreur: --save uniquement avec --train", file=sys.stderr)
         return 84
-
-    # Run mode
+    
+    # Exécution
     if args.predict:
         return predict_mode(args.loadfile, args.chessfile)
-    elif args.train:
+    else:
         return train_mode(args.loadfile, args.chessfile, args.save)
-
-    return 84
 
 
 if __name__ == '__main__':
@@ -237,5 +221,5 @@ if __name__ == '__main__':
     except KeyboardInterrupt:
         sys.exit(0)
     except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print(f"Erreur: {e}", file=sys.stderr)
         sys.exit(84)

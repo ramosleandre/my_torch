@@ -87,3 +87,10 @@ try:
 except (ImportError, AttributeError):
     clip_grad_norm = None
     clip_grad_value = None
+
+# Attention (Bonus)
+try:
+    from .attention import SimpleAttention
+    __all__.append('SimpleAttention')
+except (ImportError, AttributeError):
+    SimpleAttention = None
