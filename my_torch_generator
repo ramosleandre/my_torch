@@ -1,41 +1,37 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-my_torch_generator - Génère des réseaux de neurones vierges
+my_torch_generator - Génère des réseaux de neurones
 
 USAGE:
     ./my_torch_generator ARCHITECTURE COUNT [PREFIX]
+    ./my_torch_generator random COUNT [PREFIX]
 
 ARGUMENTS:
-    ARCHITECTURE   Architecture du réseau: small, medium, large
+    ARCHITECTURE   Architecture: small, medium, large, random
     COUNT          Nombre de réseaux à générer
     PREFIX         Préfixe des fichiers (défaut: network)
 
-ARCHITECTURES:
-    small   768 -> 256 -> 64 -> 5       (~214k params)
-    medium  768 -> 512 -> 128 -> 64 -> 5  (~468k params)
-    large   768 -> 1024 -> 1024 -> 512 -> 128 -> 64 -> 5 (~1.6M params)
-
 EXEMPLES:
     ./my_torch_generator small 3 model
-        -> Crée: model_1.nn, model_2.nn, model_3.nn
-
-    ./my_torch_generator large 1 chess_net
-        -> Crée: chess_net_1.nn
+    ./my_torch_generator random 2 random_model
 """
 
 import sys
 import os
 import argparse
+import json
+import random
 
-# Ajouter le répertoire parent au path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from my_torch.tensor import Tensor
+from my_torch.nn import Sequential, Linear, ReLU, Dropout, Softmax
 from my_torch.models.chess_net import FenSmall, FenMedium, FenLarge
 from my_torch.utils.save_load import save_model
 import numpy as np
 
-# Architectures disponibles
+# Architectures prédéfinies
 ARCHITECTURES = {
     'small': (FenSmall, "768 -> 256 -> 64 -> 5"),
     'medium': (FenMedium, "768 -> 512 -> 128 -> 64 -> 5"),
@@ -44,66 +40,176 @@ ARCHITECTURES = {
 
 
 def count_params(model):
-    """Compte le nombre de paramètres du modèle"""
+    """Compte les paramètres"""
     return sum(np.prod(p.data.shape) for p in model.parameters())
 
 
+def generate_random_architecture():
+    """
+    Génère une architecture aléatoire simple.
+    
+    Returns:
+        arch_config: dict avec la configuration
+        model: le modèle Sequential
+    """
+    input_size = 768
+    output_size = 5
+    
+    # Nombre de couches cachées: 2 à 5
+    n_hidden = random.randint(2, 5)
+    
+    # Tailles possibles pour les couches
+    sizes = [1024, 512, 256, 128, 64, 32]
+    
+    # Générer les tailles (décroissantes)
+    layers_sizes = [input_size]
+    current_max = 1024
+    for _ in range(n_hidden):
+        available = [s for s in sizes if s <= current_max]
+        if not available:
+            available = [32]
+        size = random.choice(available)
+        layers_sizes.append(size)
+        current_max = size
+    layers_sizes.append(output_size)
+    
+    # Dropout aléatoire
+    dropout_p = round(random.uniform(0.1, 0.4), 2)
+    
+    # Construire le modèle
+    layers = []
+    for i in range(len(layers_sizes) - 1):
+        in_s = layers_sizes[i]
+        out_s = layers_sizes[i + 1]
+        
+        if i == len(layers_sizes) - 2:  # Dernière couche
+            layers.append(Linear(in_s, out_s, init='xavier'))
+            layers.append(Softmax())
+        else:
+            layers.append(Linear(in_s, out_s, init='he'))
+            layers.append(ReLU())
+            if i < len(layers_sizes) - 3:  # Pas de dropout avant dernière
+                layers.append(Dropout(dropout_p))
+    
+    model = Sequential(*layers)
+    
+    # Config pour JSON
+    arch_config = {
+        "input_size": input_size,
+        "output_size": output_size,
+        "hidden_sizes": layers_sizes[1:-1],
+        "dropout": dropout_p,
+        "activations": "ReLU",
+        "output_activation": "Softmax"
+    }
+    
+    return arch_config, model
+
+
+def build_model_from_config(config):
+    """Construit un modèle depuis une config JSON"""
+    input_size = config.get("input_size", 768)
+    output_size = config.get("output_size", 5)
+    hidden_sizes = config.get("hidden_sizes", [256, 64])
+    dropout = config.get("dropout", 0.3)
+    
+    layers_sizes = [input_size] + hidden_sizes + [output_size]
+    
+    layers = []
+    for i in range(len(layers_sizes) - 1):
+        in_s = layers_sizes[i]
+        out_s = layers_sizes[i + 1]
+        
+        if i == len(layers_sizes) - 2:
+            layers.append(Linear(in_s, out_s, init='xavier'))
+            layers.append(Softmax())
+        else:
+            layers.append(Linear(in_s, out_s, init='he'))
+            layers.append(ReLU())
+            if i < len(layers_sizes) - 3:
+                layers.append(Dropout(dropout))
+    
+    return Sequential(*layers)
+
+
 def generate_networks(architecture, count, prefix):
-    """Génère plusieurs réseaux vierges"""
+    """Génère les réseaux"""
     
-    if architecture not in ARCHITECTURES:
+    if architecture == 'random':
+        print(f"Génération de {count} architecture(s) aléatoire(s)...\n")
+        
+        for i in range(1, count + 1):
+            config, model = generate_random_architecture()
+            n_params = count_params(model)
+            
+            # Sauvegarder le modèle
+            model_file = f"{prefix}_{i}.nn"
+            save_model(model, model_file)
+            
+            # Sauvegarder la config JSON
+            config_file = f"{prefix}_{i}_arch.json"
+            with open(config_file, 'w') as f:
+                json.dump(config, f, indent=2)
+            
+            hidden_str = " -> ".join(map(str, [768] + config["hidden_sizes"] + [5]))
+            print(f"  ✓ {model_file}")
+            print(f"    Architecture: {hidden_str}")
+            print(f"    Dropout: {config['dropout']}")
+            print(f"    Params: {n_params:,}")
+            print(f"    Config: {config_file}\n")
+        
+        print(f"Succès! {count} réseau(x) aléatoire(s) généré(s)")
+        return 0
+    
+    elif architecture in ARCHITECTURES:
+        model_class, description = ARCHITECTURES[architecture]
+        sample_model = model_class()
+        n_params = count_params(sample_model)
+        
+        print(f"Architecture: {architecture}")
+        print(f"Structure: {description}")
+        print(f"Paramètres: {n_params:,}")
+        print(f"Génération de {count} réseau(x)...\n")
+        
+        for i in range(1, count + 1):
+            model = model_class()
+            filename = f"{prefix}_{i}.nn"
+            save_model(model, filename)
+            print(f"  ✓ {filename}")
+        
+        print(f"\nSuccès! {count} réseau(x) généré(s)")
+        return 0
+    
+    else:
         print(f"Erreur: architecture inconnue '{architecture}'", file=sys.stderr)
-        print(f"Disponibles: {', '.join(ARCHITECTURES.keys())}", file=sys.stderr)
         return 84
-    
-    model_class, description = ARCHITECTURES[architecture]
-    
-    # Créer un modèle pour afficher les infos
-    sample_model = model_class()
-    n_params = count_params(sample_model)
-    
-    print(f"Architecture: {architecture}")
-    print(f"Structure: {description}")
-    print(f"Paramètres: {n_params:,}")
-    print(f"Génération de {count} réseau(x)...\n")
-    
-    for i in range(1, count + 1):
-        model = model_class()
-        filename = f"{prefix}_{i}.nn"
-        save_model(model, filename)
-        print(f"  ✓ {filename}")
-    
-    print(f"\nSuccès! {count} réseau(x) généré(s)")
-    return 0
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description='my_torch_generator - Génère des réseaux vierges',
+        description='my_torch_generator - Génère des réseaux',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 ARCHITECTURES:
-    small   ~214k params  - Rapide à entraîner
-    medium  ~468k params  - Équilibre vitesse/précision
-    large   ~1.6M params  - Meilleure précision
+    small   ~214k params
+    medium  ~468k params
+    large   ~1.6M params
+    random  Architecture aléatoire (2-5 couches)
 
 EXEMPLES:
     ./my_torch_generator small 3 model
-    ./my_torch_generator large 1 chess_net
+    ./my_torch_generator random 2 random_model
         """
     )
     
-    parser.add_argument('architecture', choices=['small', 'medium', 'large'],
-                        help='Architecture du réseau')
-    parser.add_argument('count', type=int,
-                        help='Nombre de réseaux à générer')
-    parser.add_argument('prefix', nargs='?', default='network',
-                        help='Préfixe des fichiers (défaut: network)')
+    parser.add_argument('architecture', choices=['small', 'medium', 'large', 'random'])
+    parser.add_argument('count', type=int)
+    parser.add_argument('prefix', nargs='?', default='network')
     
     args = parser.parse_args()
     
     if args.count < 1:
-        print("Erreur: count doit être >= 1", file=sys.stderr)
+        print("Erreur: count >= 1", file=sys.stderr)
         return 84
     
     return generate_networks(args.architecture, args.count, args.prefix)
